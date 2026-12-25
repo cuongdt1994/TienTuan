@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -48,9 +48,15 @@ export function ProjectList({ initialProjects }: { initialProjects: Project[] })
     setTimeout(() => setMessage(""), 1800);
   }
 
-  const groups = Array.from(new Map(projects.map((project) => [project.category.id, project.category])).values())
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((category) => ({ category, projects: projects.filter((project) => project.category.id === category.id) }));
+  const groups = useMemo(() => {
+    const grouped = new Map<string, { category: Project["category"]; projects: Project[] }>();
+    for (const project of projects) {
+      const current = grouped.get(project.category.id);
+      if (current) current.projects.push(project);
+      else grouped.set(project.category.id, { category: project.category, projects: [project] });
+    }
+    return Array.from(grouped.values()).sort((a, b) => a.category.sortOrder - b.category.sortOrder);
+  }, [projects]);
 
   return <div className="space-y-14">
     {message && <p className="text-xs text-emerald-700">{message}</p>}
