@@ -64,11 +64,21 @@ export function JustifiedGallery({ images }: { images: LightboxImage[] }) {
   useEffect(() => {
     const element = galleryRef.current;
     if (!element) return;
-    const update = () => setWidth(element.clientWidth);
+    let frame = 0;
+    const update = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const nextWidth = element.clientWidth;
+        setWidth((current) => current === nextWidth ? current : nextWidth);
+      });
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, []);
 
   const rows = useMemo(() => createRows(images, width || 1120), [images, width]);
