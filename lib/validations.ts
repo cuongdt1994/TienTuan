@@ -1,8 +1,11 @@
 import { z } from "zod";
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"] as const;
-export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
-export const MAX_IMAGE_PIXELS = 40_000_000;
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+// Modern full-frame cameras commonly produce 8K images around 45 MP
+// (for example, 8192x5464). Keep this aligned with the 100 MB upload limit
+// so valid originals are not rejected during the processing step.
+export const MAX_IMAGE_PIXELS = 50_000_000;
 
 const optionalHttpUrl = z.union([
   z.literal(""),

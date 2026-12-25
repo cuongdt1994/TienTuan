@@ -47,11 +47,22 @@ export function ProjectUploader({ projectId, onUploaded }: { projectId: string; 
     const controller = new AbortController();
     abortRef.current.set(itemId, controller);
     const dimensions = await getImageDimensions(file);
-    const { objectKey } = await uploadAdminFile(file, (progress) => updateItem(itemId, { progress }), controller.signal);
+    let lastProgress = -1;
+    const { objectKey } = await uploadAdminFile(file, (progress) => {
+      // XHR can emit progress events dozens of times per second. Updating React
+      // state only for visible changes keeps large uploads responsive.
+      if (progress === 100 || progress - lastProgress >= 2) {
+        lastProgress = progress;
+        updateItem(itemId, { progress });
+      }
+    }, controller.signal);
     abortRef.current.delete(itemId);
     updateItem(itemId, { status: "processing", progress: 85 });
     const processResponse = await fetch(`/api/admin/projects/${projectId}/images/process`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ objectKey, filename: file.name, contentType: file.type, ...dimensions }) });
-    if (!processResponse.ok) throw new Error("Could not process image");
+    if (!processResponse.ok) {
+      const payload = await processResponse.json().catch(() => null) as { error?: string } | null;
+      throw new Error(payload?.error ?? `Could not process image (${processResponse.status})`);
+    }
     return (await processResponse.json()).image as UploadedImage;
   }
 
@@ -91,7 +102,13 @@ export function ProjectUploader({ projectId, onUploaded }: { projectId: string; 
   }
 
   function addFiles(files: FileList | File[]) {
-    const valid = Array.from(files).filter((file) => file.type.startsWith("image/") && file.size <= 50 * 1024 * 1024).slice(0, 20);
+    const existing = new Set(itemsRef.current.map((item) => `${item.name}-${item.file.size}-${item.file.lastModified}`));
+    const valid = Array.from(files).filter((file) => {
+      const key = `${file.name}-${file.size}-${file.lastModified}`;
+      if (!file.type.startsWith("image/") || file.size > 100 * 1024 * 1024 || existing.has(key)) return false;
+      existing.add(key);
+      return true;
+    }).slice(0, 20);
     const newItems = valid.map((file) => ({ id: `${file.name}-${file.lastModified}-${Math.random()}`, name: file.name, file, preview: URL.createObjectURL(file), progress: 0, status: "ready" as const, attempts: 0 }));
     itemsRef.current = [...itemsRef.current, ...newItems];
     setItems(itemsRef.current);
@@ -128,7 +145,7 @@ export function ProjectUploader({ projectId, onUploaded }: { projectId: string; 
     <label onDragOver={(event) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={(event) => { event.preventDefault(); setDragging(false); addFiles(event.dataTransfer.files); }} className={`flex min-h-48 cursor-pointer flex-col items-center justify-center border border-dashed ${dragging ? "border-ink bg-fog" : "border-line bg-paper"} p-8 text-center transition-colors`}>
       <UploadCloud size={24} strokeWidth={1.2} />
       <span className="mt-4 text-sm">Drop images here</span>
-      <span className="mt-2 text-xs text-muted">JPEG, PNG, WebP or AVIF · up to 50MB each</span>
+      <span className="mt-2 text-xs text-muted">JPEG, PNG, WebP or AVIF · up to 100MB each</span>
       <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple className="sr-only" onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.currentTarget.value = ""; }} />
     </label>
     {!!items.length && <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{items.map((item) => <div key={item.id} className="relative overflow-hidden bg-fog">
